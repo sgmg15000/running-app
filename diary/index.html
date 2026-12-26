@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>声の日記</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#16181d;--sub:#5b616b;--line:#dfe2e6;--btn:#eceef1;--key:#1f5c52;--rec:#b3321c;--edge:#8b919b}
+@media(prefers-color-scheme:dark){:root{--bg:#15181b;--ink:#eceef0;--sub:#a5acb5;--line:#32373d;--btn:#2a2f35;--key:#2b7466;--rec:#c2402a;--edge:#737a84}}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:48px;border:0;border-radius:10px;padding:0 16px;font-weight:700;background:var(--btn);cursor:pointer}
+:focus-visible{outline:3px solid #2878d0;outline-offset:2px}
+input,textarea{display:block;width:100%;font-size:17px;border:1px solid var(--edge);border-radius:10px;padding:10px;background:var(--bg)}
+main{max-width:680px;margin:auto;padding:calc(18px + env(safe-area-inset-top)) 18px calc(190px + env(safe-area-inset-bottom))}
+h1{font-size:26px;line-height:1.4;margin:0 0 12px}h2{font-size:20px;margin:30px 0 4px}
+.note{color:var(--sub);font-size:14px}
+.e{display:grid;grid-template-columns:58px 1fr;width:100%;padding:12px 0;border-radius:0;border-bottom:1px solid var(--line);background:none;text-align:left;font-weight:400}
+.e time{color:var(--sub);font-variant-numeric:tabular-nums}.e span{white-space:pre-wrap;overflow-wrap:anywhere}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.row button{flex:1 0 auto}
+.key{background:var(--key);color:#fff}
+#bar{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding:12px 18px calc(12px + env(safe-area-inset-bottom))}
+#bar>div{max-width:644px;margin:auto}
+#mic{width:100%;min-height:72px;font-size:22px;background:var(--key);color:#fff}#mic.on{background:var(--rec)}
+#write{width:100%;margin-top:8px}
+#live{max-height:38vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:20px;padding-bottom:10px}
+#state{font-size:15px;color:var(--sub)}
+dialog{color:var(--ink);background:var(--bg);border:0;border-radius:14px;width:min(94vw,560px);padding:18px}dialog::backdrop{background:#0009}
+dialog label{display:block;font-size:14px;margin-bottom:12px}
+#msg{position:fixed;z-index:9;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));max-width:644px;margin:auto;background:#16181d;color:#fff;border:1px solid #737a84;border-radius:10px;padding:12px 16px}
+</style></head><body>
+<main>
+ <h1>声の日記</h1>
+ <input id="q" type="search" placeholder="日記を検索" aria-label="日記を検索">
+ <div id="list"></div>
+ <div class="row"><button id="more" hidden>前の日記をもっと見る</button></div>
+ <h2>日記の書き出し</h2>
+ <p class="note" style="margin:0">日記はこのスマホのブラウザの中だけに保存されます。ブラウザのデータを消したり、長い間開かなかったりすると消えることがあるので、ときどき控えを保存してください。</p>
+ <div class="row"><button id="txt">文章で保存</button><button id="bak">控えを保存</button><button id="resb">控えから戻す</button></div>
+ <input id="res" type="file" accept=".json,application/json" hidden>
+ <p class="note">声を文字にする処理には、スマホやブラウザの音声認識を使います。そのとき、声がAppleやGoogleなどに送られる場合があります。</p>
+</main>
+<div id="bar"><div>
+ <div id="rec" hidden><div id="state" role="status"></div><div id="live"></div></div>
+ <button id="mic">話して記録</button><button id="write">文字で書く</button>
+</div></div>
+<dialog id="dlg"><form id="f"><label>日時<input id="ft" type="datetime-local" required></label><label>内容<textarea id="fx" rows="8" required></textarea></label>
+ <div class="row"><button type="button" id="del">削除</button><button type="button" id="close">やめる</button><button class="key">保存</button></div></form></dialog>
+<div id="msg" role="alert" hidden></div>
+<script>{
+const $=i=>document.getElementById(i),p2=n=>String(n).padStart(2,'0');
+const day=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())},hm=t=>{const d=new Date(t);return d.getHours()+':'+p2(d.getMinutes())};
+const title=t=>new Date(t).toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
+const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
+let mt;const say=t=>{$('msg').textContent=t;$('msg').hidden=false;clearTimeout(mt);mt=setTimeout(()=>$('msg').hidden=true,7000)};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{say('保存できませんでした。スマホの空き容量や、プライベートモードでないかを確認してください。');return false}};
+
+// --- 日記 --- {id,t:日時,x:本文}
+let items=load('diary.items',[]),days=30;
+// 別のタブで増えた分を消さないよう、保存の直前に読み直す
+const change=f=>{const n=f(load('diary.items',[])).sort((a,b)=>a.t-b.t||a.id-b.id);if(!store('diary.items',n))return false;items=n;list();return true};
+function list(){
+ const q=$('q').value.trim().toLowerCase(),by=new Map(),box=$('list');
+ for(const e of items)if(!q||e.x.toLowerCase().includes(q)){const d=day(e.t);by.has(d)?by.get(d).push(e):by.set(d,[e])}
+ const ds=[...by.keys()].sort().reverse();box.textContent='';
+ if(!ds.length){const p=document.createElement('p');p.textContent=q?'見つかりませんでした。':'まだ日記がありません。「話して記録」を押して、いまのことを話してください。';box.append(p)}
+ for(const d of ds.slice(0,days)){const h=document.createElement('h2');h.textContent=(d===day(Date.now())?'今日　':'')+title(by.get(d)[0].t);box.append(h);
+  for(const e of by.get(d)){const b=document.createElement('button'),t=document.createElement('time'),s=document.createElement('span');b.className='e';b.dataset.id=e.id;t.textContent=hm(e.t);s.textContent=e.x;b.append(t,s);b.onclick=()=>edit(e);box.append(b)}}
+ $('more').hidden=ds.length<=days}
+const show=id=>document.querySelector(`[data-id="${id}"]`)?.scrollIntoView({block:'center'});
+$('q').oninput=()=>{days=30;list()};$('more').onclick=()=>{days+=30;list()};
+
+let sel,sure;
+function edit(e){sel=e;sure=false;const t=e?.t??Date.now();$('ft').value=day(t)+'T'+p2(new Date(t).getHours())+':'+p2(new Date(t).getMinutes());$('fx').value=e?.x??'';$('del').hidden=!e;$('del').textContent='削除';$('dlg').showModal();if(!e)$('fx').focus()}
+$('write').onclick=()=>edit(null);$('close').onclick=()=>$('dlg').close();
+$('f').onsubmit=ev=>{ev.preventDefault();const x=$('fx').value.trim(),m=new Date($('ft').value).getTime();if(!x||!m)return say('内容を入力してください。');
+ // 日時を変えていなければ、秒までの元の時刻を残す
+ const t=sel&&Math.floor(sel.t/60000)===Math.floor(m/60000)?sel.t:m,e={id:sel?.id??Date.now(),t,x};
+ $('q').value='';if(change(a=>[...a.filter(i=>i.id!==e.id),e])){$('dlg').close();show(e.id)}};
+$('del').onclick=()=>{if(!sure){sure=true;$('del').textContent='本当に削除する';return}const id=sel.id;if(change(a=>a.filter(i=>i.id!==id)))$('dlg').close()};
+
+// --- 音声 --- cur:{t:話し始め,x:確定した文},heard:いまの認識の途中結果
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,android=/Android/i.test(navigator.userAgent),QUIET=20000;
+let cur=null,heard='',rec=null,on=false,heardAt=0,startedAt=0,fast=0,endT;
+const join=(a,b)=>a&&b?a+'　'+b:a||b;
+const draft=()=>join(cur.x,heard);
+function paint(){$('rec').hidden=!cur;$('write').hidden=!!cur;$('mic').classList.toggle('on',on);$('mic').disabled=!!cur&&!on;$('mic').textContent=on?'終わって保存':cur?'保存しています':'話して記録';
+ if(cur){$('state').textContent=heard||cur.x?'聞いています。話した内容はその都度保存されます':'聞いています。話してください';$('live').textContent=draft();$('live').scrollTop=1e6}}
+function listen(){
+ const r=rec=new SR();r.lang='ja-JP';r.interimResults=true;
+ r.continuous=!android; // Androidのcontinuousは同じ文が重複するので、一文ごとに再開する
+ startedAt=Date.now();heard='';
+ r.onresult=e=>{if(r!==rec)return;heard=[...e.results].map(a=>a[0].transcript.trim()).filter(Boolean).reduce(join,'');heardAt=Date.now();store('diary.draft',{t:cur.t,x:draft()});paint()};
+ r.onerror=e=>{if(r!==rec||e.error==='no-speech'||e.error==='aborted')return;on=false;
+  say({'not-allowed':'マイクが許可されていません。スマホの設定で、ブラウザのマイクと音声認識を許可してください。','service-not-allowed':'音声認識が使えません。iPhoneでは、設定で「音声入力」をオンにして、Safariで開いてください。',network:'音声認識につながりませんでした。電波を確認するか、「文字で書く」を使ってください。','audio-capture':'マイクが使えません。ほかのアプリがマイクを使っていないか確認してください。'}[e.error]||'音声認識が止まりました。もう一度押してください。')};
+ r.onend=()=>{if(r!==rec)return;cur.x=draft();heard='';
+  if(!on)return finish();
+  fast=Date.now()-startedAt<500?fast+1:0;
+  if(fast>4){on=false;say('音声認識が続けて止まりました。もう一度押してください。');return finish()}
+  setTimeout(()=>{if(on&&r===rec)listen();else if(cur&&r===rec)finish()},150);paint()};
+ try{r.start()}catch{on=false;say('音声認識を始められませんでした。もう一度押してください。');finish()}}
+function finish(){
+ clearTimeout(endT);if(!cur)return;const x=draft().trim(),c=cur;
+ if(x){$('q').value='';if(!change(a=>[...a,{id:c.t,t:c.t,x}])){on=false;rec=null;cur=null;heard='';return paint()}} // 下書きは残り、次に開いたとき戻る
+ localStorage.removeItem('diary.draft');rec=null;cur=null;heard='';on=false;paint();if(x)show(c.t)}
+function stop(){if(!on)return;on=false;paint();endT=setTimeout(finish,2000);try{rec.stop()}catch{finish()}}
+function recover(){const d=load('diary.draft',null);if(d?.x&&change(a=>[...a.filter(i=>i.id!==d.t),{id:d.t,t:d.t,x:d.x}]))localStorage.removeItem('diary.draft')}
+$('mic').onclick=()=>{if(on)return stop();if(!SR){say('このブラウザは音声認識に対応していません。キーボードのマイクボタンでも、声で入力できます。');return edit(null)}
+ recover();cur={t:Date.now(),x:''};on=true;fast=0;heardAt=Date.now();navigator.storage?.persist?.().catch(()=>{});listen();paint()};
+setInterval(()=>{if(on&&Date.now()-heardAt>QUIET){const any=draft();stop();say(any?'しばらく声がなかったので、保存して終わりました。':'声が聞こえなかったので、終わりました。')}},1000);
+// 画面を閉じたり切り替えたりしたら、聞くのをやめて、そこまでを保存する
+const leave=()=>{if(!cur)return;const r=rec;on=false;finish();try{r?.abort()}catch{}};
+document.addEventListener('visibilitychange',()=>document.hidden?leave():(cur||(items=load('diary.items',[]),list())));addEventListener('pagehide',leave);
+
+// --- 書き出し ---
+async function save(name,text,type){const f=new File([text],name,{type});
+ if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+$('txt').onclick=()=>{let d='',o='';for(const e of items){if(day(e.t)!==d){d=day(e.t);o+=(o?'\r\n':'')+title(e.t)+'\r\n'}o+=hm(e.t)+'　'+e.x.replace(/\n/g,'\r\n')+'\r\n'}save('diary-'+day(Date.now())+'.txt','\ufeff'+o,'text/plain')};
+$('bak').onclick=()=>save('diary-backup-'+day(Date.now())+'.json',JSON.stringify({diary:items}),'application/json');
+$('resb').onclick=()=>$('res').click();
+$('res').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text()),n=j.diary.map(i=>{if(!Number.isFinite(i.id)||!Number.isFinite(i.t)||typeof i.x!=='string')throw 0;return{id:i.id,t:i.t,x:i.x}});
+ if(change(a=>{const have=new Set(a.map(i=>i.id));return[...a,...n.filter(i=>!have.has(i.id))]}))say('控えから戻しました')}catch{say('このファイルは読み込めませんでした。')}e.target.value=''};
+list();recover();paint();
+}</script></body></html>

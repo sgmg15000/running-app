@@ -4,3 +4,7 @@
 
 - `index.html`: アプリ本体（生成物）
 - `src/app.html`: 編集するファイル。`python3 src/build.py <leaflet 1.9.4のdistフォルダ>` で index.html を作ります。
+
+## 声の日記
+
+`diary/index.html` は、思いついたときに話すだけで時刻つきの日記が残るWebアプリです。ビルドは不要で、このファイルを直接編集します。日記はブラウザの中だけに保存されます（音声認識の処理では、声がAppleやGoogleなどに送られる場合があります）。
